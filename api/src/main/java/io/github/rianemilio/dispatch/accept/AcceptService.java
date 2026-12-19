@@ -1,0 +1,82 @@
+package io.github.rianemilio.dispatch.accept;
+
+import io.github.rianemilio.dispatch.accept.AcceptResult.Accepted;
+import io.github.rianemilio.dispatch.accept.AcceptResult.Reason;
+import io.github.rianemilio.dispatch.accept.AcceptResult.Rejected;
+import io.github.rianemilio.dispatch.concurrency.Retry;
+import io.github.rianemilio.dispatch.offer.OfferRepository;
+import io.github.rianemilio.dispatch.order.OrderRepository;
+import io.github.rianemilio.dispatch.professional.ProfessionalRepository;
+import java.time.Duration;
+import java.util.Objects;
+import java.util.UUID;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.TransactionStatus;
+import org.springframework.transaction.support.TransactionTemplate;
+
+/**
+ * The single accept implementation. It proves both invariants with conditional UPDATEs: the order
+ * has no owner yet, and the professional still has capacity.
+ *
+ * <p>Lock order is always order, then professional, then offers. Every code path that touches more
+ * than one of them must follow it, which is what rules out deadlocks between accepts.
+ */
+@Service
+public class AcceptService {
+
+  private static final int MAX_ATTEMPTS = 5;
+  private static final Duration BACKOFF_BASE = Duration.ofMillis(10);
+  private static final Duration BACKOFF_CAP = Duration.ofMillis(200);
+
+  private final TransactionTemplate tx;
+  private final OrderRepository orders;
+  private final ProfessionalRepository professionals;
+  private final OfferRepository offers;
+
+  AcceptService(
+      TransactionTemplate tx,
+      OrderRepository orders,
+      ProfessionalRepository professionals,
+      OfferRepository offers) {
+    this.tx = tx;
+    this.orders = orders;
+    this.professionals = professionals;
+    this.offers = offers;
+  }
+
+  public AcceptResult accept(UUID orderId, long professionalId) {
+    return Objects.requireNonNull(
+        Retry.withBackoff(
+            MAX_ATTEMPTS,
+            BACKOFF_BASE,
+            BACKOFF_CAP,
+            () -> tx.execute(status -> acceptInTransaction(status, orderId, professionalId))));
+  }
+
+  private AcceptResult acceptInTransaction(
+      TransactionStatus status, UUID orderId, long professionalId) {
+    if (offers.isAccepted(orderId, professionalId)) {
+      return new Accepted(orderId, professionalId);
+    }
+    if (!orders.assignIfOffered(orderId, professionalId)) {
+      return reject(status, Reason.ORDER_UNAVAILABLE);
+    }
+    var load = professionals.reserveCapacity(professionalId);
+    if (load.isEmpty()) {
+      return reject(status, Reason.NO_CAPACITY);
+    }
+    if (!offers.markAccepted(orderId, professionalId)) {
+      return reject(status, Reason.OFFER_NOT_PENDING);
+    }
+    if (load.get().isFull()) {
+      offers.invalidateOtherPending(professionalId, orderId);
+    }
+    return new Accepted(orderId, professionalId);
+  }
+
+  /** Rolls back the steps that already ran, so a refused accept leaves no trace. */
+  private static AcceptResult reject(TransactionStatus status, Reason reason) {
+    status.setRollbackOnly();
+    return new Rejected(reason);
+  }
+}
