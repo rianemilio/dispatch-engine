@@ -8,6 +8,7 @@ dependencies {
   implementation("org.springframework.boot:spring-boot-starter-jdbc")
   implementation("org.springframework.boot:spring-boot-starter-flyway")
   implementation("org.flywaydb:flyway-database-postgresql")
+  implementation("com.github.kagkarlsson:db-scheduler:17.3.0")
   runtimeOnly("org.postgresql:postgresql")
 
   testImplementation(platform("org.testcontainers:testcontainers-bom:2.0.5"))
