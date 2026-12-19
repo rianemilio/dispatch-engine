@@ -12,9 +12,9 @@ public class TestData {
     this.jdbc = jdbc;
   }
 
-  /** Wipes accounts and everything that references them; the scheduler table is untouched. */
+  /** Wipes accounts and everything that references them, plus the persisted scheduler tasks. */
   public void reset() {
-    jdbc.sql("TRUNCATE users CASCADE").update();
+    jdbc.sql("TRUNCATE users, scheduled_tasks CASCADE").update();
   }
 
   public long createProfessional(boolean online, int capacity) {
