@@ -47,7 +47,7 @@ subprojects {
 
     extensions.configure<com.diffplug.gradle.spotless.SpotlessExtension> {
         java {
-            googleJavaFormat()
+            googleJavaFormat("2.0.0")
             removeUnusedImports()
             trimTrailingWhitespace()
             endWithNewline()
