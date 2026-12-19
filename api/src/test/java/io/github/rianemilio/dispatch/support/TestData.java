@@ -44,16 +44,50 @@ public class TestData {
   }
 
   public UUID createOfferedOrder(long clientId) {
+    return createOfferedOrderAt(clientId, -23.55, -46.63);
+  }
+
+  public UUID createOfferedOrderAt(long clientId, double lat, double lon) {
     return jdbc.sql(
             """
             INSERT INTO orders (client_id, client_request_id, status, pickup_lat, pickup_lon,
                                 expires_at)
-            VALUES (:client, gen_random_uuid(), 'offered', -23.55, -46.63,
+            VALUES (:client, gen_random_uuid(), 'offered', :lat, :lon,
                     now() + interval '2 minutes')
             RETURNING id
             """)
         .param("client", clientId)
+        .param("lat", lat)
+        .param("lon", lon)
         .query(UUID.class)
+        .single();
+  }
+
+  /** Creates or moves the single location row of a professional. */
+  public void setLocation(long professionalId, double lat, double lon) {
+    jdbc.sql(
+            """
+            INSERT INTO professional_locations (professional_id, lat, lon)
+            VALUES (:pro, :lat, :lon)
+            ON CONFLICT (professional_id)
+            DO UPDATE SET lat = EXCLUDED.lat, lon = EXCLUDED.lon, updated_at = now()
+            """)
+        .param("pro", professionalId)
+        .param("lat", lat)
+        .param("lon", lon)
+        .update();
+  }
+
+  /** A professional profile on the same login account as the given client profile. */
+  public long createProfessionalOnSameAccountAs(long clientId) {
+    return jdbc.sql(
+            """
+            INSERT INTO professional_profiles (user_id, display_name, online)
+            SELECT user_id, 'pro', true FROM client_profiles WHERE id = :client
+            RETURNING id
+            """)
+        .param("client", clientId)
+        .query(Long.class)
         .single();
   }
 
