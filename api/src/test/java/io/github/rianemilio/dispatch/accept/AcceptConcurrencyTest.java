@@ -61,6 +61,7 @@ class AcceptConcurrencyTest {
         .allSatisfy(r -> assertThat(r.reason()).isEqualTo(Reason.ORDER_UNAVAILABLE))
         .hasSize(CONTENDERS - 1);
     assertThat(ownerOf(order)).isEqualTo(winners.getFirst().professionalId());
+    assertThat(eventTypesOf(order)).containsExactly("offer_accepted", "order_status_changed");
     Invariants.assertHold(jdbc);
   }
 
@@ -76,6 +77,8 @@ class AcceptConcurrencyTest {
         .allSatisfy(r -> assertThat(r.reason()).isEqualTo(Reason.NO_CAPACITY));
     assertThat(offersWithStatus("pending")).isZero();
     assertThat(offersWithStatus("invalidated")).isEqualTo(CONTENDERS - 1);
+    assertThat(eventsOfType("offer_accepted")).isEqualTo(1);
+    assertThat(eventsOfType("offer_invalidated")).isEqualTo(CONTENDERS - 1);
     Invariants.assertHold(jdbc);
   }
 
@@ -88,6 +91,8 @@ class AcceptConcurrencyTest {
 
     assertThat(results.stream().filter(Accepted.class::isInstance)).hasSize(3);
     assertThat(offersWithStatus("pending")).isZero();
+    assertThat(eventsOfType("offer_accepted")).isEqualTo(3);
+    assertThat(eventsOfType("offer_invalidated")).isEqualTo(CONTENDERS - 3);
     Invariants.assertHold(jdbc);
   }
 
@@ -102,6 +107,7 @@ class AcceptConcurrencyTest {
 
     assertThat(first).isEqualTo(new Accepted(order, professional));
     assertThat(second).isEqualTo(first);
+    assertThat(eventTypesOf(order)).hasSize(2);
     Invariants.assertHold(jdbc);
   }
 
@@ -136,5 +142,19 @@ class AcceptConcurrencyTest {
         .param("status", status)
         .query(Long.class)
         .single();
+  }
+
+  private long eventsOfType(String type) {
+    return jdbc.sql("SELECT count(*) FROM domain_events WHERE type = :type")
+        .param("type", type)
+        .query(Long.class)
+        .single();
+  }
+
+  private List<String> eventTypesOf(UUID order) {
+    return jdbc.sql("SELECT type FROM domain_events WHERE order_id = :order ORDER BY id")
+        .param("order", order)
+        .query((rs, row) -> rs.getString("type"))
+        .list();
   }
 }
