@@ -1,0 +1,140 @@
+package io.github.rianemilio.dispatch.accept;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import io.github.rianemilio.dispatch.PostgresTestConfig;
+import io.github.rianemilio.dispatch.accept.AcceptResult.Accepted;
+import io.github.rianemilio.dispatch.accept.AcceptResult.Reason;
+import io.github.rianemilio.dispatch.accept.AcceptResult.Rejected;
+import io.github.rianemilio.dispatch.support.ConcurrentRunner;
+import io.github.rianemilio.dispatch.support.Invariants;
+import io.github.rianemilio.dispatch.support.TestData;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.UUID;
+import java.util.concurrent.Callable;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.RepeatedTest;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.context.annotation.Import;
+import org.springframework.jdbc.core.simple.JdbcClient;
+
+@SpringBootTest
+@Import(PostgresTestConfig.class)
+class AcceptConcurrencyTest {
+
+  private static final int CONTENDERS = 20;
+
+  @Autowired AcceptService accept;
+  @Autowired JdbcClient jdbc;
+
+  private TestData data;
+
+  @BeforeEach
+  void cleanDatabase() {
+    data = new TestData(jdbc);
+    data.reset();
+  }
+
+  @RepeatedTest(10)
+  void manyProfessionalsRaceForOneOrder_exactlyOneWins() throws Exception {
+    UUID order = data.createOfferedOrder(data.createClient());
+    List<Long> professionals = new ArrayList<>();
+    for (int i = 0; i < CONTENDERS; i++) {
+      long professional = data.createProfessional(true, 1);
+      data.createPendingOffer(order, professional);
+      professionals.add(professional);
+    }
+
+    List<AcceptResult> results =
+        ConcurrentRunner.runTogether(
+            professionals.stream()
+                .map(p -> (Callable<AcceptResult>) () -> accept.accept(order, p))
+                .toList());
+
+    List<Accepted> winners =
+        results.stream().filter(Accepted.class::isInstance).map(Accepted.class::cast).toList();
+    assertThat(winners).hasSize(1);
+    assertThat(results.stream().filter(Rejected.class::isInstance).map(Rejected.class::cast))
+        .allSatisfy(r -> assertThat(r.reason()).isEqualTo(Reason.ORDER_UNAVAILABLE))
+        .hasSize(CONTENDERS - 1);
+    assertThat(ownerOf(order)).isEqualTo(winners.getFirst().professionalId());
+    Invariants.assertHold(jdbc);
+  }
+
+  @RepeatedTest(10)
+  void oneProfessionalRacesForManyOrders_capacityOneIsRespected() throws Exception {
+    long professional = data.createProfessional(true, 1);
+    List<UUID> orders = offeredOrdersFor(professional, CONTENDERS);
+
+    List<AcceptResult> results = acceptAllConcurrently(orders, professional);
+
+    assertThat(results.stream().filter(Accepted.class::isInstance)).hasSize(1);
+    assertThat(results.stream().filter(Rejected.class::isInstance).map(Rejected.class::cast))
+        .allSatisfy(r -> assertThat(r.reason()).isEqualTo(Reason.NO_CAPACITY));
+    assertThat(offersWithStatus("pending")).isZero();
+    assertThat(offersWithStatus("invalidated")).isEqualTo(CONTENDERS - 1);
+    Invariants.assertHold(jdbc);
+  }
+
+  @RepeatedTest(10)
+  void oneProfessionalWithCapacityThree_exactlyThreeWin() throws Exception {
+    long professional = data.createProfessional(true, 3);
+    List<UUID> orders = offeredOrdersFor(professional, CONTENDERS);
+
+    List<AcceptResult> results = acceptAllConcurrently(orders, professional);
+
+    assertThat(results.stream().filter(Accepted.class::isInstance)).hasSize(3);
+    assertThat(offersWithStatus("pending")).isZero();
+    Invariants.assertHold(jdbc);
+  }
+
+  @Test
+  void acceptingTheSameOfferAgain_returnsTheSameResultWithoutWriting() {
+    long professional = data.createProfessional(true, 1);
+    UUID order = data.createOfferedOrder(data.createClient());
+    data.createPendingOffer(order, professional);
+
+    AcceptResult first = accept.accept(order, professional);
+    AcceptResult second = accept.accept(order, professional);
+
+    assertThat(first).isEqualTo(new Accepted(order, professional));
+    assertThat(second).isEqualTo(first);
+    Invariants.assertHold(jdbc);
+  }
+
+  private List<UUID> offeredOrdersFor(long professional, int count) {
+    long client = data.createClient();
+    List<UUID> orders = new ArrayList<>();
+    for (int i = 0; i < count; i++) {
+      UUID order = data.createOfferedOrder(client);
+      data.createPendingOffer(order, professional);
+      orders.add(order);
+    }
+    return orders;
+  }
+
+  private List<AcceptResult> acceptAllConcurrently(List<UUID> orders, long professional)
+      throws Exception {
+    return ConcurrentRunner.runTogether(
+        orders.stream()
+            .map(o -> (Callable<AcceptResult>) () -> accept.accept(o, professional))
+            .toList());
+  }
+
+  private long ownerOf(UUID order) {
+    return jdbc.sql("SELECT professional_id FROM orders WHERE id = :id")
+        .param("id", order)
+        .query(Long.class)
+        .single();
+  }
+
+  private long offersWithStatus(String status) {
+    return jdbc.sql("SELECT count(*) FROM offers WHERE status = :status")
+        .param("status", status)
+        .query(Long.class)
+        .single();
+  }
+}
