@@ -4,10 +4,13 @@ import io.github.rianemilio.dispatch.accept.AcceptResult.Accepted;
 import io.github.rianemilio.dispatch.accept.AcceptResult.Reason;
 import io.github.rianemilio.dispatch.accept.AcceptResult.Rejected;
 import io.github.rianemilio.dispatch.concurrency.Retry;
+import io.github.rianemilio.dispatch.event.EventRepository;
+import io.github.rianemilio.dispatch.event.EventType;
 import io.github.rianemilio.dispatch.offer.OfferRepository;
 import io.github.rianemilio.dispatch.order.OrderRepository;
 import io.github.rianemilio.dispatch.professional.ProfessionalRepository;
 import java.time.Duration;
+import java.util.Map;
 import java.util.Objects;
 import java.util.UUID;
 import org.springframework.stereotype.Service;
@@ -32,16 +35,19 @@ public class AcceptService {
   private final OrderRepository orders;
   private final ProfessionalRepository professionals;
   private final OfferRepository offers;
+  private final EventRepository events;
 
   AcceptService(
       TransactionTemplate tx,
       OrderRepository orders,
       ProfessionalRepository professionals,
-      OfferRepository offers) {
+      OfferRepository offers,
+      EventRepository events) {
     this.tx = tx;
     this.orders = orders;
     this.professionals = professionals;
     this.offers = offers;
+    this.events = events;
   }
 
   public AcceptResult accept(UUID orderId, long professionalId) {
@@ -68,8 +74,24 @@ public class AcceptService {
     if (!offers.markAccepted(orderId, professionalId)) {
       return reject(status, Reason.OFFER_NOT_PENDING);
     }
+
+    // All three guards passed: from here on nothing can roll back, so events are only
+    // written on the success path and a refused accept leaves no event behind.
+    events.append(orderId, EventType.OFFER_ACCEPTED, professionalId, Map.of());
+    events.append(
+        orderId,
+        EventType.ORDER_STATUS_CHANGED,
+        professionalId,
+        Map.of("from", "offered", "to", "assigned"));
+
     if (load.get().isFull()) {
-      offers.invalidateOtherPending(professionalId, orderId);
+      for (UUID invalidated : offers.invalidateOtherPending(professionalId, orderId)) {
+        events.append(
+            invalidated,
+            EventType.OFFER_INVALIDATED,
+            professionalId,
+            Map.of("reason", "capacity_full"));
+      }
     }
     return new Accepted(orderId, professionalId);
   }

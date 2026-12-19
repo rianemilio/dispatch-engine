@@ -1,5 +1,6 @@
 package io.github.rianemilio.dispatch.offer;
 
+import java.util.List;
 import java.util.UUID;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
@@ -40,16 +41,21 @@ public class OfferRepository {
         == 1;
   }
 
-  /** Used when an accept filled the professional's capacity. Returns how many were invalidated. */
-  public int invalidateOtherPending(long professionalId, UUID keepOrderId) {
+  /**
+   * Used when an accept filled the professional's capacity. Returns the order of each invalidated
+   * offer.
+   */
+  public List<UUID> invalidateOtherPending(long professionalId, UUID keepOrderId) {
     return jdbc.sql(
             """
             UPDATE offers
                SET status = 'invalidated', responded_at = now()
              WHERE professional_id = :pro AND status = 'pending' AND order_id <> :keep
+            RETURNING order_id
             """)
         .param("pro", professionalId)
         .param("keep", keepOrderId)
-        .update();
+        .query((rs, row) -> rs.getObject("order_id", UUID.class))
+        .list();
   }
 }
