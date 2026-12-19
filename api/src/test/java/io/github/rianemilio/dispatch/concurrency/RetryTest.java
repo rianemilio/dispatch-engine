@@ -38,16 +38,15 @@ class RetryTest {
   void givesUpAfterMaxAttempts() {
     var calls = new AtomicInteger();
 
-    assertThatThrownBy(
-            () ->
-                Retry.withBackoff(
-                    3,
-                    BASE,
-                    CAP,
-                    () -> {
-                      calls.incrementAndGet();
-                      throw new CannotAcquireLockException("deadlock");
-                    }))
+    assertThatThrownBy(() ->
+            Retry.withBackoff(
+                3,
+                BASE,
+                CAP,
+                () -> {
+                  calls.incrementAndGet();
+                  throw new CannotAcquireLockException("deadlock");
+                }))
         .isInstanceOf(CannotAcquireLockException.class);
     assertThat(calls).hasValue(3);
   }
@@ -56,16 +55,15 @@ class RetryTest {
   void doesNotRetryNonTransientErrors() {
     var calls = new AtomicInteger();
 
-    assertThatThrownBy(
-            () ->
-                Retry.withBackoff(
-                    5,
-                    BASE,
-                    CAP,
-                    () -> {
-                      calls.incrementAndGet();
-                      throw new DataIntegrityViolationException("constraint");
-                    }))
+    assertThatThrownBy(() ->
+            Retry.withBackoff(
+                5,
+                BASE,
+                CAP,
+                () -> {
+                  calls.incrementAndGet();
+                  throw new DataIntegrityViolationException("constraint");
+                }))
         .isInstanceOf(DataIntegrityViolationException.class);
     assertThat(calls).hasValue(1);
   }

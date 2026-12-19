@@ -47,13 +47,12 @@ class EventRepositoryTest {
         jdbc.sql(
                 "SELECT type, professional_id, payload ->> 'to' AS to_status FROM domain_events WHERE id = :id")
             .param("id", id)
-            .query(
-                (rs, n) ->
-                    rs.getString("type")
-                        + "/"
-                        + rs.getLong("professional_id")
-                        + "/"
-                        + rs.getString("to_status"))
+            .query((rs, n) ->
+                rs.getString("type")
+                    + "/"
+                    + rs.getLong("professional_id")
+                    + "/"
+                    + rs.getString("to_status"))
             .single();
     assertThat(row).isEqualTo("order_status_changed/" + professional + "/assigned");
   }
@@ -73,11 +72,10 @@ class EventRepositoryTest {
 
   @Test
   void eventRollsBackWithTheTransaction() {
-    tx.executeWithoutResult(
-        status -> {
-          events.append(order, EventType.OFFER_SENT, null, Map.of());
-          status.setRollbackOnly();
-        });
+    tx.executeWithoutResult(status -> {
+      events.append(order, EventType.OFFER_SENT, null, Map.of());
+      status.setRollbackOnly();
+    });
 
     assertThat(jdbc.sql("SELECT count(*) FROM domain_events").query(Long.class).single()).isZero();
   }

@@ -22,12 +22,11 @@ public final class ConcurrentRunner {
       List<Future<T>> futures = new ArrayList<>();
       for (Callable<T> task : tasks) {
         futures.add(
-            executor.submit(
-                () -> {
-                  ready.countDown();
-                  start.await();
-                  return task.call();
-                }));
+            executor.submit(() -> {
+              ready.countDown();
+              start.await();
+              return task.call();
+            }));
       }
       ready.await();
       start.countDown();
