@@ -8,6 +8,7 @@ import io.github.rianemilio.dispatch.accept.AcceptResult.Reason;
 import io.github.rianemilio.dispatch.accept.AcceptResult.Rejected;
 import io.github.rianemilio.dispatch.support.ConcurrentRunner;
 import io.github.rianemilio.dispatch.support.Invariants;
+import io.github.rianemilio.dispatch.support.Reconciliation;
 import io.github.rianemilio.dispatch.support.TestData;
 import java.util.ArrayList;
 import java.util.List;
@@ -63,6 +64,7 @@ class AcceptConcurrencyTest {
     assertThat(ownerOf(order)).isEqualTo(winners.getFirst().professionalId());
     assertThat(eventTypesOf(order)).containsExactly("offer_accepted", "order_status_changed");
     Invariants.assertHold(jdbc);
+    Reconciliation.assertHold(jdbc);
   }
 
   @RepeatedTest(10)
@@ -80,6 +82,7 @@ class AcceptConcurrencyTest {
     assertThat(eventsOfType("offer_accepted")).isEqualTo(1);
     assertThat(eventsOfType("offer_invalidated")).isEqualTo(CONTENDERS - 1);
     Invariants.assertHold(jdbc);
+    Reconciliation.assertHold(jdbc);
   }
 
   @RepeatedTest(10)
@@ -94,6 +97,7 @@ class AcceptConcurrencyTest {
     assertThat(eventsOfType("offer_accepted")).isEqualTo(3);
     assertThat(eventsOfType("offer_invalidated")).isEqualTo(CONTENDERS - 3);
     Invariants.assertHold(jdbc);
+    Reconciliation.assertHold(jdbc);
   }
 
   @Test
@@ -109,6 +113,7 @@ class AcceptConcurrencyTest {
     assertThat(second).isEqualTo(first);
     assertThat(eventTypesOf(order)).hasSize(2);
     Invariants.assertHold(jdbc);
+    Reconciliation.assertHold(jdbc);
   }
 
   private List<UUID> offeredOrdersFor(long professional, int count) {
