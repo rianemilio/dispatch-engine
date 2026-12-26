@@ -9,7 +9,6 @@ import io.github.rianemilio.dispatch.event.EventType;
 import io.github.rianemilio.dispatch.offer.OfferRepository;
 import io.github.rianemilio.dispatch.order.OrderRepository;
 import io.github.rianemilio.dispatch.professional.ProfessionalRepository;
-import java.time.Duration;
 import java.util.Map;
 import java.util.Objects;
 import java.util.UUID;
@@ -26,10 +25,6 @@ import org.springframework.transaction.support.TransactionTemplate;
  */
 @Service
 public class AcceptService {
-
-  private static final int MAX_ATTEMPTS = 5;
-  private static final Duration BACKOFF_BASE = Duration.ofMillis(10);
-  private static final Duration BACKOFF_CAP = Duration.ofMillis(200);
 
   private final TransactionTemplate tx;
   private final OrderRepository orders;
@@ -52,10 +47,7 @@ public class AcceptService {
 
   public AcceptResult accept(UUID orderId, long professionalId) {
     return Objects.requireNonNull(
-        Retry.withBackoff(
-            MAX_ATTEMPTS,
-            BACKOFF_BASE,
-            BACKOFF_CAP,
+        Retry.withDefaultBackoff(
             () -> tx.execute(status -> acceptInTransaction(status, orderId, professionalId))));
   }
 

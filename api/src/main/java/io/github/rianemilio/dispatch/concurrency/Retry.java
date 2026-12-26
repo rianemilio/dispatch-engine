@@ -11,7 +11,16 @@ import org.springframework.dao.ConcurrencyFailureException;
  */
 public final class Retry {
 
+  private static final int DEFAULT_ATTEMPTS = 5;
+  private static final Duration DEFAULT_BASE = Duration.ofMillis(10);
+  private static final Duration DEFAULT_CAP = Duration.ofMillis(200);
+
   private Retry() {}
+
+  /** The backoff of every write path: five attempts, from 10 ms doubling up to 200 ms. */
+  public static <T> T withDefaultBackoff(Supplier<T> action) {
+    return withBackoff(DEFAULT_ATTEMPTS, DEFAULT_BASE, DEFAULT_CAP, action);
+  }
 
   public static <T> T withBackoff(
       int maxAttempts, Duration base, Duration cap, Supplier<T> action) {

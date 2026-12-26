@@ -9,7 +9,6 @@ import io.github.rianemilio.dispatch.order.OrderCreationResult.Created;
 import io.github.rianemilio.dispatch.order.OrderCreationResult.Existing;
 import io.github.rianemilio.dispatch.wave.DispatchScheduler;
 import io.github.rianemilio.dispatch.wave.WaveDispatcher;
-import java.time.Duration;
 import java.time.Instant;
 import java.util.Map;
 import java.util.Objects;
@@ -20,9 +19,6 @@ import org.springframework.transaction.support.TransactionTemplate;
 @Service
 public class OrderCreationService {
 
-  private static final int MAX_ATTEMPTS = 5;
-  private static final Duration BACKOFF_BASE = Duration.ofMillis(10);
-  private static final Duration BACKOFF_CAP = Duration.ofMillis(200);
   private static final int FIRST_WAVE = 1;
 
   private final TransactionTemplate tx;
@@ -55,10 +51,7 @@ public class OrderCreationService {
    */
   public OrderCreationResult createOrGet(long clientId, UUID requestId, OrderRequest request) {
     return Objects.requireNonNull(
-        Retry.withBackoff(
-            MAX_ATTEMPTS,
-            BACKOFF_BASE,
-            BACKOFF_CAP,
+        Retry.withDefaultBackoff(
             () -> tx.execute(status -> createOrGetInTransaction(clientId, requestId, request))));
   }
 
