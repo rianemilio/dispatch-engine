@@ -71,4 +71,19 @@ public class OfferRepository {
         .param("wave", wave)
         .update();
   }
+
+  /** Expires the pending offers up to this wave. Returns the professional of each one. */
+  public List<Long> expirePending(UUID orderId, int upToWave) {
+    return jdbc.sql(
+            """
+            UPDATE offers
+               SET status = 'expired', responded_at = now()
+             WHERE order_id = :order AND status = 'pending' AND wave <= :wave
+            RETURNING professional_id
+            """)
+        .param("order", orderId)
+        .param("wave", upToWave)
+        .query((rs, row) -> rs.getLong("professional_id"))
+        .list();
+  }
 }

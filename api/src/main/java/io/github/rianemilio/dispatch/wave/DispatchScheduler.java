@@ -1,10 +1,9 @@
 package io.github.rianemilio.dispatch.wave;
 
 import com.github.kagkarlsson.scheduler.SchedulerClient;
-import com.github.kagkarlsson.scheduler.task.helper.OneTimeTask;
+import com.github.kagkarlsson.scheduler.task.TaskInstance;
 import java.time.Instant;
 import java.util.UUID;
-import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.stereotype.Component;
 
 /**
@@ -13,29 +12,40 @@ import org.springframework.stereotype.Component;
  *
  * <p>It always uses scheduleIfNotExists: a plain schedule that fails on a duplicate would roll back
  * the caller's connection. Every wave gets its own instance id, so waves never collide.
+ *
+ * <p>Instances are built from the task names, not the task beans: the tasks call handlers that
+ * schedule again, and depending on the beans here would close a construction cycle.
  */
 @Component
 public class DispatchScheduler {
 
-  private final SchedulerClient client;
-  private final OneTimeTask<Void> nextWaveTask;
-  private final OneTimeTask<Void> expireOrderTask;
+  private static final char WAVE_SEPARATOR = ':';
 
-  DispatchScheduler(
-      SchedulerClient client,
-      @Qualifier("nextWaveTask") OneTimeTask<Void> nextWaveTask,
-      @Qualifier("expireOrderTask") OneTimeTask<Void> expireOrderTask) {
+  private final SchedulerClient client;
+
+  /** Handlers pass the client of their execution context, the scheduler that is running them. */
+  DispatchScheduler(SchedulerClient client) {
     this.client = client;
-    this.nextWaveTask = nextWaveTask;
-    this.expireOrderTask = expireOrderTask;
   }
 
   /** The wave is the one just sent; the task fires when it is time for the following one. */
   public void scheduleNextWave(UUID orderId, int wave, Instant at) {
-    client.scheduleIfNotExists(nextWaveTask.instance(orderId + ":" + wave), at);
+    String id = orderId.toString() + WAVE_SEPARATOR + wave;
+    client.scheduleIfNotExists(new TaskInstance<Void>(DispatchTasks.NEXT_WAVE, id), at);
   }
 
   public void scheduleExpiry(UUID orderId, Instant at) {
-    client.scheduleIfNotExists(expireOrderTask.instance(orderId.toString()), at);
+    client.scheduleIfNotExists(
+        new TaskInstance<Void>(DispatchTasks.EXPIRE_ORDER, orderId.toString()), at);
   }
+
+  /** The reverse of the next-wave instance id, "order:wave". */
+  static WaveRef parseNextWave(String instanceId) {
+    int separator = instanceId.lastIndexOf(WAVE_SEPARATOR);
+    return new WaveRef(
+        UUID.fromString(instanceId.substring(0, separator)),
+        Integer.parseInt(instanceId.substring(separator + 1)));
+  }
+
+  record WaveRef(UUID orderId, int wave) {}
 }

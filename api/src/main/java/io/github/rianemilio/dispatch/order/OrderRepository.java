@@ -54,7 +54,7 @@ public class OrderRepository {
         .param("request", requestId)
         .param("lat", request.pickupLat())
         .param("lon", request.pickupLon())
-        .param("expires", OffsetDateTime.ofInstant(expiresAt, ZoneOffset.UTC))
+        .param("expires", utc(expiresAt))
         .query(UUID.class)
         .optional();
   }
@@ -86,6 +86,45 @@ public class OrderRepository {
             .param("wave", wave)
             .update()
         == 1;
+  }
+
+  /**
+   * Moves an offered order from this wave to the next while its deadline has not passed. The UPDATE
+   * takes the order row lock, so it serializes with accept. Returns the deadline, or empty when the
+   * order is no longer in that state.
+   */
+  public Optional<Instant> advanceWave(UUID orderId, int wave, Instant now) {
+    return jdbc.sql(
+            """
+            UPDATE orders
+               SET wave = wave + 1, updated_at = now()
+             WHERE id = :id AND status = 'offered' AND wave = :wave AND expires_at > :now
+            RETURNING expires_at
+            """)
+        .param("id", orderId)
+        .param("wave", wave)
+        .param("now", utc(now))
+        .query((rs, row) -> rs.getObject("expires_at", OffsetDateTime.class).toInstant())
+        .optional();
+  }
+
+  /** Offered to expired once the deadline passed. Returns the order's wave, or empty if refused. */
+  public Optional<Integer> markExpired(UUID orderId, Instant now) {
+    return jdbc.sql(
+            """
+            UPDATE orders
+               SET status = 'expired', updated_at = now()
+             WHERE id = :id AND status = 'offered' AND expires_at <= :now
+            RETURNING wave
+            """)
+        .param("id", orderId)
+        .param("now", utc(now))
+        .query(Integer.class)
+        .optional();
+  }
+
+  private static OffsetDateTime utc(Instant instant) {
+    return OffsetDateTime.ofInstant(instant, ZoneOffset.UTC);
   }
 
   private static OrderView toView(ResultSet rs, int row) throws SQLException {
