@@ -58,4 +58,17 @@ public class OfferRepository {
         .query((rs, row) -> rs.getObject("order_id", UUID.class))
         .list();
   }
+
+  /** A new offer of one wave; its status defaults to pending. */
+  public void insertPending(UUID orderId, long professionalId, int wave) {
+    jdbc.sql(
+            """
+            INSERT INTO offers (order_id, professional_id, wave)
+            VALUES (:order, :pro, :wave)
+            """)
+        .param("order", orderId)
+        .param("pro", professionalId)
+        .param("wave", wave)
+        .update();
+  }
 }
