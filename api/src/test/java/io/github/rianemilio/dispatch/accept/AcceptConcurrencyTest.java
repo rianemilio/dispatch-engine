@@ -116,6 +116,23 @@ class AcceptConcurrencyTest {
     Reconciliation.assertHold(jdbc);
   }
 
+  @Test
+  void acceptingAfterTheDeadline_isRejectedWithoutWriting() {
+    long professional = data.createProfessional(true, 1);
+    UUID order = data.createOfferedOrder(data.createClient());
+    data.createPendingOffer(order, professional);
+    jdbc.sql("UPDATE orders SET expires_at = now() - interval '1 second' WHERE id = :id")
+        .param("id", order)
+        .update();
+
+    AcceptResult result = accept.accept(order, professional);
+
+    assertThat(result).isEqualTo(new Rejected(Reason.ORDER_UNAVAILABLE));
+    assertThat(offersWithStatus("pending")).isEqualTo(1);
+    assertThat(eventTypesOf(order)).isEmpty();
+    Invariants.assertHold(jdbc);
+  }
+
   private List<UUID> offeredOrdersFor(long professional, int count) {
     long client = data.createClient();
     List<UUID> orders = new ArrayList<>();

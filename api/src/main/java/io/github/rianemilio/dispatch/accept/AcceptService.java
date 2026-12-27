@@ -9,6 +9,7 @@ import io.github.rianemilio.dispatch.event.EventType;
 import io.github.rianemilio.dispatch.offer.OfferRepository;
 import io.github.rianemilio.dispatch.order.OrderRepository;
 import io.github.rianemilio.dispatch.professional.ProfessionalRepository;
+import java.time.Instant;
 import java.util.Map;
 import java.util.Objects;
 import java.util.UUID;
@@ -56,7 +57,8 @@ public class AcceptService {
     if (offers.isAccepted(orderId, professionalId)) {
       return new Accepted(orderId, professionalId);
     }
-    if (!orders.assignIfOffered(orderId, professionalId)) {
+    // The JVM clock, the same one the order deadline and the expiry task are based on.
+    if (!orders.assignIfOffered(orderId, professionalId, Instant.now())) {
       return reject(status, Reason.ORDER_UNAVAILABLE);
     }
     var load = professionals.reserveCapacity(professionalId);

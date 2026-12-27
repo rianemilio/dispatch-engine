@@ -23,19 +23,24 @@ public class OrderRepository {
   }
 
   /**
-   * Gives the order to the professional if, and only if, it is still offered and has no owner. The
-   * UPDATE takes the order row lock, so concurrent accepts queue here and re-check the predicate
-   * after the winner commits.
+   * Gives the order to the professional if, and only if, it is still offered, has no owner and its
+   * deadline has not passed. The UPDATE takes the order row lock, so concurrent accepts queue here
+   * and re-check the predicate after the winner commits.
+   *
+   * <p>The deadline is checked here and not left to the expiry task, which may run up to a polling
+   * interval late: an accept in that window would otherwise win an order that already expired.
    */
-  public boolean assignIfOffered(UUID orderId, long professionalId) {
+  public boolean assignIfOffered(UUID orderId, long professionalId, Instant now) {
     return jdbc.sql(
                 """
                 UPDATE orders
                    SET status = 'assigned', professional_id = :pro, updated_at = now()
                  WHERE id = :order AND status = 'offered' AND professional_id IS NULL
+                   AND expires_at > :now
                 """)
             .param("order", orderId)
             .param("pro", professionalId)
+            .param("now", utc(now))
             .update()
         == 1;
   }
