@@ -27,6 +27,28 @@ public class OfferRepository {
         .single();
   }
 
+  /**
+   * Locks, in id order, every pending offer an accept is about to change: the ones on the order
+   * and, when the professional became full, theirs on other orders. Without a fixed order, two
+   * accepts whose offers cross would deadlock.
+   */
+  public void lockForAccept(UUID orderId, long professionalId, boolean professionalFull) {
+    jdbc.sql(
+            """
+            SELECT id
+              FROM offers
+             WHERE (order_id = :order OR (professional_id = :pro AND :full))
+               AND status = 'pending'
+             ORDER BY id
+             FOR UPDATE
+            """)
+        .param("order", orderId)
+        .param("pro", professionalId)
+        .param("full", professionalFull)
+        .query((rs, row) -> rs.getLong("id"))
+        .list();
+  }
+
   /** Only a pending offer can be accepted; zero rows means it expired, was invalidated, etc. */
   public boolean markAccepted(UUID orderId, long professionalId) {
     return jdbc.sql(
@@ -90,14 +112,23 @@ public class OfferRepository {
         .update();
   }
 
-  /** Expires the pending offers up to this wave. Returns the professional of each one. */
+  /**
+   * Expires the pending offers up to this wave, locking them in id order like an accept does.
+   * Returns the professional of each one.
+   */
   public List<Long> expirePending(UUID orderId, int upToWave) {
     return jdbc.sql(
             """
-            UPDATE offers
+            WITH locked AS (
+              SELECT id FROM offers
+               WHERE order_id = :order AND status = 'pending' AND wave <= :wave
+               ORDER BY id
+                 FOR UPDATE)
+            UPDATE offers o
                SET status = 'expired', responded_at = now()
-             WHERE order_id = :order AND status = 'pending' AND wave <= :wave
-            RETURNING professional_id
+              FROM locked
+             WHERE o.id = locked.id
+            RETURNING o.professional_id
             """)
         .param("order", orderId)
         .param("wave", upToWave)

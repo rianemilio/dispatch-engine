@@ -1,6 +1,7 @@
 package io.github.rianemilio.dispatch.accept;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.awaitility.Awaitility.await;
 
 import io.github.rianemilio.dispatch.PostgresTestConfig;
 import io.github.rianemilio.dispatch.accept.AcceptResult.Accepted;
@@ -10,10 +11,13 @@ import io.github.rianemilio.dispatch.support.ConcurrentRunner;
 import io.github.rianemilio.dispatch.support.Invariants;
 import io.github.rianemilio.dispatch.support.Reconciliation;
 import io.github.rianemilio.dispatch.support.TestData;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.Callable;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
 import java.util.concurrent.ThreadLocalRandom;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.RepeatedTest;
@@ -22,6 +26,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.annotation.Import;
 import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.transaction.support.TransactionTemplate;
 
 @SpringBootTest
 @Import(PostgresTestConfig.class)
@@ -31,6 +36,7 @@ class AcceptConcurrencyTest {
 
   @Autowired AcceptService accept;
   @Autowired JdbcClient jdbc;
+  @Autowired TransactionTemplate tx;
 
   private TestData data;
 
@@ -125,8 +131,8 @@ class AcceptConcurrencyTest {
 
   /**
    * Each accept invalidates the other offers on its order and, at full capacity, the winner's
-   * offers on other orders: here both sets cross, so the two transactions lock the same two offer
-   * rows in opposite orders. Postgres breaks the deadlock and the retry must absorb it.
+   * offers on other orders: here both sets cross, so the two transactions want the same two offer
+   * rows. They must lock them in the same order; there is no retry here to hide a deadlock.
    */
   @RepeatedTest(20)
   void crossedAcceptsOnTwoSharedOrders_bothWin() throws Exception {
@@ -143,10 +149,45 @@ class AcceptConcurrencyTest {
     List<AcceptResult> results =
         ConcurrentRunner.runTogether(
             List.of(
-                jittered(() -> accept.accept(x, first)), jittered(() -> accept.accept(y, second))));
+                jittered(() -> accept.acceptOnce(x, first)),
+                jittered(() -> accept.acceptOnce(y, second))));
 
     assertThat(results).containsExactly(new Accepted(x, first), new Accepted(y, second));
     assertThat(offersWithStatus("pending")).isZero();
+    Invariants.assertHold(jdbc);
+    Reconciliation.assertHold(jdbc);
+  }
+
+  /**
+   * The race above rarely hits the gap between two row locks of one statement, so this one holds it
+   * open. Holding the offer (y, second) stops the second accept halfway: locking in any order that
+   * reaches (y, first) before (x, second) then deadlocks with the first accept every time.
+   */
+  @Test
+  void crossedAccepts_lockTheSharedOffersInIdOrder() throws Exception {
+    long client = data.createClient();
+    long first = data.createProfessional(true, 1);
+    long second = data.createProfessional(true, 1);
+    UUID x = data.createOfferedOrder(client);
+    UUID y = data.createOfferedOrder(client);
+    for (UUID order : List.of(x, y)) {
+      data.createPendingOffer(order, first);
+      data.createPendingOffer(order, second);
+    }
+
+    List<Future<AcceptResult>> accepts = new ArrayList<>();
+    try (var executor = Executors.newFixedThreadPool(2)) {
+      tx.executeWithoutResult(status -> {
+        lockOffer(y, second);
+        accepts.add(executor.submit(() -> accept.acceptOnce(y, second)));
+        awaitBlockedTransactions(1);
+        accepts.add(executor.submit(() -> accept.acceptOnce(x, first)));
+        awaitBlockedTransactions(2);
+      });
+    }
+
+    assertThat(accepts.get(0).get()).isEqualTo(new Accepted(y, second));
+    assertThat(accepts.get(1).get()).isEqualTo(new Accepted(x, first));
     Invariants.assertHold(jdbc);
     Reconciliation.assertHold(jdbc);
   }
@@ -166,6 +207,31 @@ class AcceptConcurrencyTest {
     assertThat(offersWithStatus("pending")).isEqualTo(1);
     assertThat(eventTypesOf(order)).isEmpty();
     Invariants.assertHold(jdbc);
+  }
+
+  private void lockOffer(UUID order, long professional) {
+    jdbc.sql(
+            """
+            SELECT id FROM offers
+             WHERE order_id = :order AND professional_id = :pro
+               FOR UPDATE
+            """)
+        .param("order", order)
+        .param("pro", professional)
+        .query(Long.class)
+        .single();
+  }
+
+  private void awaitBlockedTransactions(int count) {
+    await()
+        .atMost(Duration.ofSeconds(20))
+        .pollInterval(Duration.ofMillis(20))
+        .pollInSameThread()
+        .until(() ->
+            jdbc.sql("SELECT count(DISTINCT pid) FROM pg_locks WHERE NOT granted")
+                    .query(Integer.class)
+                    .single()
+                == count);
   }
 
   /** A random head start of up to 5 ms, so the repetitions cover both lock orders. */

@@ -22,7 +22,8 @@ import org.springframework.transaction.support.TransactionTemplate;
  * has no owner yet, and the professional still has capacity.
  *
  * <p>Lock order is always order, then professional, then offers. Every code path that touches more
- * than one of them must follow it, which is what rules out deadlocks between accepts.
+ * than one of them must follow it, and offers are locked in id order: together, that is what rules
+ * out deadlocks between accepts.
  */
 @Service
 public class AcceptService {
@@ -47,9 +48,13 @@ public class AcceptService {
   }
 
   public AcceptResult accept(UUID orderId, long professionalId) {
+    return Retry.withDefaultBackoff(() -> acceptOnce(orderId, professionalId));
+  }
+
+  /** One attempt with no retry: tests use it to prove that accepts do not deadlock. */
+  AcceptResult acceptOnce(UUID orderId, long professionalId) {
     return Objects.requireNonNull(
-        Retry.withDefaultBackoff(
-            () -> tx.execute(status -> acceptInTransaction(status, orderId, professionalId))));
+        tx.execute(status -> acceptInTransaction(status, orderId, professionalId)));
   }
 
   private AcceptResult acceptInTransaction(
@@ -65,6 +70,7 @@ public class AcceptService {
     if (load.isEmpty()) {
       return reject(status, Reason.NO_CAPACITY);
     }
+    offers.lockForAccept(orderId, professionalId, load.get().isFull());
     if (!offers.markAccepted(orderId, professionalId)) {
       return reject(status, Reason.OFFER_NOT_PENDING);
     }
