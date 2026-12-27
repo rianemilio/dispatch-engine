@@ -91,7 +91,7 @@ class DispatchHandlersTest {
     assertThat(nextWave.handle(order, 1, scheduler)).isFalse();
 
     assertThat(waveOf(order)).isEqualTo(1);
-    assertThat(offerProfessionals(order, "pending")).hasSize(2);
+    assertThat(offerProfessionals(order, "invalidated")).hasSize(2);
     assertThat(nextWaveInstances()).doesNotContain(order + ":2");
   }
 

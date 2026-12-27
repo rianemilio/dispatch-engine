@@ -77,17 +77,30 @@ public class AcceptService {
         EventType.ORDER_STATUS_CHANGED,
         professionalId,
         Map.of("from", "offered", "to", "assigned"));
-
-    if (load.get().isFull()) {
-      for (UUID invalidated : offers.invalidateOtherPending(professionalId, orderId)) {
-        events.append(
-            invalidated,
-            EventType.OFFER_INVALIDATED,
-            professionalId,
-            Map.of("reason", "capacity_full"));
-      }
-    }
+    invalidateUnreachableOffers(orderId, professionalId, load.get().isFull());
     return new Accepted(orderId, professionalId);
+  }
+
+  /**
+   * Nobody else can win this order now, and a full professional cannot win any other one: their
+   * pending offers would otherwise stay open forever.
+   */
+  private void invalidateUnreachableOffers(
+      UUID orderId, long professionalId, boolean capacityFull) {
+    for (long other : offers.invalidateOthersOnOrder(orderId, professionalId)) {
+      events.append(
+          orderId, EventType.OFFER_INVALIDATED, other, Map.of("reason", "order_assigned"));
+    }
+    if (!capacityFull) {
+      return;
+    }
+    for (UUID invalidated : offers.invalidateOtherPending(professionalId, orderId)) {
+      events.append(
+          invalidated,
+          EventType.OFFER_INVALIDATED,
+          professionalId,
+          Map.of("reason", "capacity_full"));
+    }
   }
 
   /** Rolls back the steps that already ran, so a refused accept leaves no trace. */

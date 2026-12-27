@@ -59,6 +59,24 @@ public class OfferRepository {
         .list();
   }
 
+  /**
+   * Used once the order has its owner: nobody else can accept it any more. Returns the professional
+   * of each invalidated offer.
+   */
+  public List<Long> invalidateOthersOnOrder(UUID orderId, long keepProfessionalId) {
+    return jdbc.sql(
+            """
+            UPDATE offers
+               SET status = 'invalidated', responded_at = now()
+             WHERE order_id = :order AND status = 'pending' AND professional_id <> :keep
+            RETURNING professional_id
+            """)
+        .param("order", orderId)
+        .param("keep", keepProfessionalId)
+        .query((rs, row) -> rs.getLong("professional_id"))
+        .list();
+  }
+
   /** A new offer of one wave; its status defaults to pending. */
   public void insertPending(UUID orderId, long professionalId, int wave) {
     jdbc.sql(

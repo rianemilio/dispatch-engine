@@ -62,7 +62,13 @@ class AcceptConcurrencyTest {
         .allSatisfy(r -> assertThat(r.reason()).isEqualTo(Reason.ORDER_UNAVAILABLE))
         .hasSize(CONTENDERS - 1);
     assertThat(ownerOf(order)).isEqualTo(winners.getFirst().professionalId());
-    assertThat(eventTypesOf(order)).containsExactly("offer_accepted", "order_status_changed");
+    assertThat(eventTypesOf(order).subList(0, 2))
+        .containsExactly("offer_accepted", "order_status_changed");
+    assertThat(eventTypesOf(order).subList(2, CONTENDERS + 1))
+        .containsOnly("offer_invalidated")
+        .hasSize(CONTENDERS - 1);
+    assertThat(offersWithStatus("pending")).isZero();
+    assertThat(offersWithStatus("invalidated")).isEqualTo(CONTENDERS - 1);
     Invariants.assertHold(jdbc);
     Reconciliation.assertHold(jdbc);
   }
