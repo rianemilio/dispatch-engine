@@ -14,6 +14,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.Callable;
+import java.util.concurrent.ThreadLocalRandom;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.RepeatedTest;
 import org.junit.jupiter.api.Test;
@@ -122,6 +123,34 @@ class AcceptConcurrencyTest {
     Reconciliation.assertHold(jdbc);
   }
 
+  /**
+   * Each accept invalidates the other offers on its order and, at full capacity, the winner's
+   * offers on other orders: here both sets cross, so the two transactions lock the same two offer
+   * rows in opposite orders. Postgres breaks the deadlock and the retry must absorb it.
+   */
+  @RepeatedTest(20)
+  void crossedAcceptsOnTwoSharedOrders_bothWin() throws Exception {
+    long client = data.createClient();
+    long first = data.createProfessional(true, 1);
+    long second = data.createProfessional(true, 1);
+    UUID x = data.createOfferedOrder(client);
+    UUID y = data.createOfferedOrder(client);
+    for (UUID order : List.of(x, y)) {
+      data.createPendingOffer(order, first);
+      data.createPendingOffer(order, second);
+    }
+
+    List<AcceptResult> results =
+        ConcurrentRunner.runTogether(
+            List.of(
+                jittered(() -> accept.accept(x, first)), jittered(() -> accept.accept(y, second))));
+
+    assertThat(results).containsExactly(new Accepted(x, first), new Accepted(y, second));
+    assertThat(offersWithStatus("pending")).isZero();
+    Invariants.assertHold(jdbc);
+    Reconciliation.assertHold(jdbc);
+  }
+
   @Test
   void acceptingAfterTheDeadline_isRejectedWithoutWriting() {
     long professional = data.createProfessional(true, 1);
@@ -137,6 +166,14 @@ class AcceptConcurrencyTest {
     assertThat(offersWithStatus("pending")).isEqualTo(1);
     assertThat(eventTypesOf(order)).isEmpty();
     Invariants.assertHold(jdbc);
+  }
+
+  /** A random head start of up to 5 ms, so the repetitions cover both lock orders. */
+  private static Callable<AcceptResult> jittered(Callable<AcceptResult> call) {
+    return () -> {
+      Thread.sleep(ThreadLocalRandom.current().nextLong(6));
+      return call.call();
+    };
   }
 
   private List<UUID> offeredOrdersFor(long professional, int count) {
