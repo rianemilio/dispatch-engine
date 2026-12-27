@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Collectors;
 import org.springframework.jdbc.core.simple.JdbcClient;
@@ -23,7 +24,11 @@ public final class Reconciliation {
     assertAcceptedEventsMatchOwners(jdbc);
   }
 
-  /** Folds order_status_changed in id order: each step must start where the last one ended. */
+  /**
+   * Folds order_status_changed in id order: each step must start where the last one ended. An order
+   * with an order_created event must start at 'created'; fixtures insert orders straight in a later
+   * status with no events, and those start wherever their first change does.
+   */
   private static void assertReplayReachesCurrentStatus(JdbcClient jdbc) {
     Map<UUID, String> current =
         jdbc
@@ -48,14 +53,20 @@ public final class Reconciliation {
             .stream()
             .collect(Collectors.groupingBy(StatusChange::orderId));
 
+    Set<UUID> created =
+        Set.copyOf(
+            jdbc.sql("SELECT order_id FROM domain_events WHERE type = 'order_created'")
+                .query((rs, rowNum) -> rs.getObject(1, UUID.class))
+                .list());
+
     for (var entry : current.entrySet()) {
       var orderId = entry.getKey();
       var status = entry.getValue();
       var history = changes.getOrDefault(orderId, List.of());
-      if (history.isEmpty()) {
-        continue; // the order predates the event log
+      if (!created.contains(orderId) && history.isEmpty()) {
+        continue; // a fixture order with no events at all
       }
-      String replayed = history.getFirst().from();
+      String replayed = created.contains(orderId) ? "created" : history.getFirst().from();
       for (var change : history) {
         assertThat(change.from()).as("order %s: broken chain", orderId).isEqualTo(replayed);
         replayed = change.to();

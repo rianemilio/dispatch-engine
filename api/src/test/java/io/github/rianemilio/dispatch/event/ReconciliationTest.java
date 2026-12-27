@@ -66,6 +66,15 @@ class ReconciliationTest {
   }
 
   @Test
+  void createdOrderWhoseHistoryDoesNotStartAtCreatedIsDetected() {
+    // The fixture order went straight to offered; claiming it was created makes the first step,
+    // offered to assigned, start from the wrong status.
+    events.append(order, EventType.ORDER_CREATED, null, Map.of());
+
+    assertDetected("broken chain");
+  }
+
+  @Test
   void duplicateAcceptEventIsDetected() {
     events.append(order, EventType.OFFER_ACCEPTED, professional, Map.of());
 
