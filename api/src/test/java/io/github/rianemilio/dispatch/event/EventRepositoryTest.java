@@ -4,8 +4,12 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import io.github.rianemilio.dispatch.PostgresTestConfig;
 import io.github.rianemilio.dispatch.support.TestData;
+import java.util.Arrays;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
+import java.util.regex.Pattern;
+import java.util.stream.Collectors;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -78,5 +82,29 @@ class EventRepositoryTest {
     });
 
     assertThat(jdbc.sql("SELECT count(*) FROM domain_events").query(Long.class).single()).isZero();
+  }
+
+  /** A type missing from the CHECK would only fail at runtime, on the first event of that type. */
+  @Test
+  void everyEventTypeIsAllowedByTheTableCheckAndNothingElse() {
+    String check =
+        jdbc.sql(
+                """
+                SELECT pg_get_constraintdef(oid) FROM pg_constraint
+                 WHERE conrelid = 'domain_events'::regclass AND contype = 'c'
+                   AND pg_get_constraintdef(oid) LIKE '%type%'
+                """)
+            .query(String.class)
+            .single();
+    Set<String> allowed =
+        Pattern.compile("'([a-z_]+)'")
+            .matcher(check)
+            .results()
+            .map(match -> match.group(1))
+            .collect(Collectors.toSet());
+
+    assertThat(allowed)
+        .containsExactlyInAnyOrderElementsOf(
+            Arrays.stream(EventType.values()).map(EventType::dbValue).toList());
   }
 }
