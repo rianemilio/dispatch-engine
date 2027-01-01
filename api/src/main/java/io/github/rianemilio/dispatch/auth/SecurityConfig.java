@@ -17,11 +17,14 @@ class SecurityConfig {
 
   @Bean
   SecurityFilterChain apiSecurity(HttpSecurity http) throws Exception {
-    return http.csrf(AbstractHttpConfigurer::disable)
+    return http
+        // No cookies and no session: the token is sent explicitly, so CSRF does not apply.
+        .csrf(AbstractHttpConfigurer::disable)
         .sessionManagement(
             session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
         .authorizeHttpRequests(routes ->
             routes
+                // The error page is a second dispatch; denying it would turn a 404 into a 403.
                 .dispatcherTypeMatchers(DispatcherType.ERROR)
                 .permitAll()
                 .requestMatchers(HttpMethod.PUT, "/orders/*")
