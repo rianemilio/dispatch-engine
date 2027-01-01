@@ -1,0 +1,6 @@
+spring:
+  mvc:
+    problemdetails:
+      # Also keeps rejected request bodies out of the log: the default handler logs the refused
+      # values, which here can be a password.
+      enabled: true

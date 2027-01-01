@@ -8,6 +8,7 @@ dependencies {
   implementation("org.springframework.boot:spring-boot-starter-jdbc")
   implementation("org.springframework.boot:spring-boot-starter-flyway")
   implementation("org.springframework.boot:spring-boot-starter-security-oauth2-resource-server")
+  implementation("org.springframework.boot:spring-boot-starter-validation")
   implementation("org.flywaydb:flyway-database-postgresql")
   implementation("com.github.kagkarlsson:db-scheduler:17.3.0")
   runtimeOnly("org.postgresql:postgresql")

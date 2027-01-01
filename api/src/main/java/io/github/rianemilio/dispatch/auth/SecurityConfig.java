@@ -7,6 +7,8 @@ import org.springframework.http.HttpMethod;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configurers.AbstractHttpConfigurer;
 import org.springframework.security.config.http.SessionCreationPolicy;
+import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
+import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationConverter;
 import org.springframework.security.oauth2.server.resource.authentication.JwtGrantedAuthoritiesConverter;
 import org.springframework.security.web.SecurityFilterChain;
@@ -27,6 +29,8 @@ class SecurityConfig {
                 // The error page is a second dispatch; denying it would turn a 404 into a 403.
                 .dispatcherTypeMatchers(DispatcherType.ERROR)
                 .permitAll()
+                .requestMatchers(HttpMethod.POST, "/auth/register", "/auth/login")
+                .permitAll()
                 .requestMatchers(HttpMethod.PUT, "/orders/*")
                 .hasRole("client")
                 .requestMatchers(HttpMethod.POST, "/orders/*/accept")
@@ -38,6 +42,11 @@ class SecurityConfig {
         .oauth2ResourceServer(
             server -> server.jwt(jwt -> jwt.jwtAuthenticationConverter(rolesConverter())))
         .build();
+  }
+
+  @Bean
+  PasswordEncoder passwordEncoder() {
+    return new BCryptPasswordEncoder();
   }
 
   /** Reads our roles claim; the default would read OAuth scopes. */
